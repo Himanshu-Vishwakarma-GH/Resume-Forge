@@ -100,11 +100,43 @@ export async function callOpenRouter(opts: OpenRouterOptions): Promise<OpenRoute
  * Parse JSON from LLM output — handles markdown code blocks.
  */
 export function extractJSON(text: string): unknown {
-  // Strip markdown code blocks
-  const stripped = text
-    .replace(/^```json\n?/m, '')
-    .replace(/^```\n?/m, '')
-    .replace(/\n?```$/m, '')
-    .trim();
-  return JSON.parse(stripped);
+  let cleanText = text.trim();
+
+  // 1. Isolate the JSON block if wrapped in conversational text
+  const firstBrace = cleanText.indexOf('{');
+  const firstBracket = cleanText.indexOf('[');
+  let startIndex = -1;
+  let endIndex = -1;
+
+  if (firstBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
+    startIndex = firstBrace;
+    endIndex = cleanText.lastIndexOf('}');
+  } else if (firstBracket !== -1) {
+    startIndex = firstBracket;
+    endIndex = cleanText.lastIndexOf(']');
+  }
+
+  if (startIndex !== -1 && endIndex !== -1 && endIndex > startIndex) {
+    cleanText = cleanText.substring(startIndex, endIndex + 1);
+  }
+
+  // 2. Remove comments (both // and /* ... */ style comments)
+  cleanText = cleanText
+    .replace(/\/\*[\s\S]*?\*\//g, '') // remove /* ... */
+    .replace(/(?:^|[^:])\/\/.*$/gm, ''); // remove // comments
+
+  // 3. Remove trailing commas from objects/arrays
+  cleanText = cleanText.replace(/,\s*([\]}])/g, '$1');
+
+  // 4. Normalize quotes / characters
+  cleanText = cleanText
+    .replace(/[\u201C\u201D]/g, '"') // smart double quotes
+    .replace(/[\u2018\u2019]/g, "'"); // smart single quotes
+
+  try {
+    return JSON.parse(cleanText);
+  } catch (err) {
+    console.error(`Resilient JSON parsing failed. Original text was:\n${text}\n\nCleaned text was:\n${cleanText}`);
+    throw err;
+  }
 }

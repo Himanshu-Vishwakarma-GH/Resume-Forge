@@ -315,7 +315,8 @@ CRITICAL RULES:
 2. Add metrics where reasonable to infer (%, ms, users, requests/sec)
 3. Weave JD keywords into experience bullets naturally
 4. Project descriptions should sound like resume achievements, not README intros
-5. Return ONLY valid JSON — no markdown, no explanation`;
+5. Do NOT attempt to escape LaTeX special characters (like &, %, _, #) yourself. Always output clean, raw plain-text as the backend templating engine handles all LaTeX escaping.
+6. Return ONLY valid JSON — no markdown, no explanation`;
 
   const aiResult = await callOpenRouter({
     messages:        [{ role: 'user', content: enhancementPrompt }],

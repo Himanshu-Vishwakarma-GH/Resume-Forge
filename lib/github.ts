@@ -129,6 +129,66 @@ export async function deepScanGitHubRepos(accessToken: string): Promise<DeepScan
   return result;
 }
 
+async function harvestCodeSignatures(
+  fullName: string,
+  tree: string[],
+  headers: Record<string, string>
+): Promise<string> {
+  const ENTRY_FILES = [
+    'main.py',
+    'app.py',
+    'src/main.ts',
+    'src/main.js',
+    'src/App.tsx',
+    'src/App.js',
+    'src/index.ts',
+    'src/index.js',
+    'index.ts',
+    'index.js',
+    'main.go',
+    'src/lib.rs',
+  ];
+
+  // Find the first matching entry file
+  const entryFile = tree.find((path) =>
+    ENTRY_FILES.some((f) => path === f || path.endsWith('/' + f))
+  );
+
+  if (!entryFile) return '';
+
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${fullName}/contents/${entryFile}`,
+      { headers }
+    );
+    if (!res.ok) return '';
+    const data = await res.json();
+    if (Array.isArray(data) || !data.content) return '';
+
+    const content = Buffer.from(data.content, 'base64').toString('utf8');
+    const lines = content.split(/\r?\n/);
+    const signatures: string[] = [];
+
+    // Match signature patterns: export, class, def, func, fn, function
+    const SIGNATURE_REGEX = /^(export\s+(const|let|var|function|class|interface|type)\s+\w+|class\s+\w+|def\s+\w+\(|func\s+\w+\(|fn\s+\w+\(|function\s+\w+\()/;
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (SIGNATURE_REGEX.test(trimmed)) {
+        const clean = trimmed.replace(/\s*\{?\s*$/, '').trim();
+        signatures.push(clean);
+        if (signatures.length >= 8) break;
+      }
+    }
+
+    if (signatures.length === 0) return '';
+    return `[${entryFile}]:\n  ` + signatures.map((s) => `• ${s}`).join('\n  ');
+  } catch (err) {
+    console.error(`[harvestCodeSignatures] Failed for ${entryFile} in ${fullName}:`, err);
+    return '';
+  }
+}
+
 /**
  * Deep-scan a single repository.
  */
@@ -149,11 +209,14 @@ async function deepScanRepo(repo: RawGitHubRepo, headers: Record<string, string>
   // ── Extract key manifest files ──
   const keyFiles = await fetchKeyFiles(fullName, tree, headers);
 
+  // ── Harvest code signatures ──
+  const codeSignatures = await harvestCodeSignatures(fullName, tree, headers);
+
   // ── Build tech stack ──
   const techStack = buildTechStack(langData, keyFiles, repo.topics ?? []);
 
   // ── Build AI context string ──
-  const aiContext = buildAIContext(repo, langData, readmeText, techStack, keyFiles);
+  const aiContext = buildAIContext(repo, langData, readmeText, techStack, keyFiles, codeSignatures);
 
   return {
     name:        repo.name,
@@ -432,7 +495,8 @@ function buildAIContext(
   languages: Record<string, number>,
   readme: string,
   techStack: TechStack,
-  keyFiles: KeyFile[]
+  keyFiles: KeyFile[],
+  codeSignatures?: string
 ): string {
   const totalBytes  = Object.values(languages).reduce((a, b) => a + b, 0);
   const langPercent = Object.entries(languages)
@@ -476,6 +540,8 @@ All technologies: ${allTech.join(', ') || 'See language breakdown'}
 ${readme ? `README summary:\n${readme.slice(0, 400)}` : ''}
 
 ${manifestSummary ? `Key files:\n${manifestSummary}` : ''}
+
+${codeSignatures ? `Code signatures harvested:\n${codeSignatures}` : ''}
 `.trim();
 }
 

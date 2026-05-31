@@ -30,6 +30,35 @@ function cleanUnicodeLatex(text: string): string {
     .replace(/[\u00AD]/g, '');
 }
 
+function parseLaTeXLog(log: string): { error: string; line: number | null; errorText: string } {
+  const errorMatch = log.match(/!(.*)/);
+  const shortError = errorMatch ? errorMatch[1].trim() : 'LaTeX compilation syntax error';
+
+  const lineMatch = log.match(/\r?\nl\.(\d+)/);
+  let lineNumber: number | null = null;
+  if (lineMatch) {
+    const compiledLine = parseInt(lineMatch[1], 10);
+    // Since we prepended "\nonstopmode\n" (which adds exactly 1 line),
+    // subtract 1 to get the user's exact input line number.
+    lineNumber = Math.max(1, compiledLine - 1);
+  }
+
+  const lines = log.split(/\r?\n/);
+  const errIdx = lines.findIndex(l => l.startsWith('!'));
+  let snippet = '';
+  if (errIdx !== -1) {
+    snippet = lines.slice(errIdx, errIdx + 6).join('\n');
+  } else {
+    snippet = log.slice(0, 1000);
+  }
+
+  return {
+    error: shortError,
+    line: lineNumber,
+    errorText: snippet
+  };
+}
+
 export async function POST(req: NextRequest) {
   try {
     // ── Auth Verification ──
@@ -78,11 +107,14 @@ export async function POST(req: NextRequest) {
     const contentType = compileRes.headers.get('Content-Type') ?? '';
     if (!contentType.includes('application/pdf')) {
       const logText = await compileRes.text();
-      // Extract compile error from the log file (usually starting with '!')
-      const errorMatch = logText.match(/!(.*)/);
-      const shortError = errorMatch ? errorMatch[0] : 'LaTeX compilation syntax error';
+      const parsedError = parseLaTeXLog(logText);
       return NextResponse.json(
-        { error: `${shortError}. Please review your LaTeX syntax.` },
+        { 
+          success: false,
+          error: `${parsedError.error}. Please review your LaTeX syntax.`,
+          line: parsedError.line,
+          errorText: parsedError.errorText
+        },
         { status: 422 }
       );
     }

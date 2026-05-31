@@ -35,6 +35,24 @@ YOUR TASK:
 Refine the provided LaTeX resume code based on the candidate's feedback instructions.
 
 ═══════════════════════════════════════
+FEW-SHOT EXAMPLES OF CORRECT LaTeX FORMATTING:
+
+Example 1: Escaping Special Symbols
+Feedback: "Add project named R&D tracker"
+Correct LaTeX: \\textbf{R\\&D Tracker}
+
+Example 2: Adding an itemize bullet
+Feedback: "Add bullet: handled CI/CD deployment using Docker & AWS"
+Correct LaTeX: \\resumeItem{Handled CI/CD deployment using Docker \\& AWS}
+
+Example 3: Safe nested items
+Correct LaTeX:
+\\begin{itemize}
+  \\item\\small{Bullet one \\vspace{-2pt}}
+  \\item\\small{Bullet two \\vspace{-2pt}}
+\\end{itemize}
+═══════════════════════════════════════
+
 EXISTING LATEX CODE:
 ${latexCode}
 ═══════════════════════════════════════
